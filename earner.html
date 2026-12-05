@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RING Earner</title>
+<style>
+* { box-sizing: border-box; }
+body {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    max-width: 720px;
+    margin: 30px auto;
+    padding: 0 16px 40px;
+    background: #1b1b1d;
+    color: #d8d8dc;
+    font-size: 14px;
+    line-height: 1.5;
+}
+h1 { font-size: 18px; font-weight: 600; margin: 0 0 18px; color: #f0f0f2; }
+h3 { font-size: 13px; font-weight: 600; margin: 16px 0 8px; color: #b8b8be; text-transform: uppercase; letter-spacing: 0.06em; }
+label { display: block; font-size: 12px; color: #9a9aa2; margin: 10px 0 4px; }
+input, button {
+    width: 100%;
+    padding: 9px 11px;
+    margin: 4px 0;
+    font-size: 14px;
+    font-family: inherit;
+    background: #242427;
+    color: #e6e6ea;
+    border: 1px solid #34343a;
+    border-radius: 6px;
+    outline: none;
+}
+input:focus { border-color: #5a5a66; }
+button {
+    cursor: pointer;
+    background: #2e2e34;
+    border-color: #3a3a42;
+    color: #e6e6ea;
+    font-weight: 600;
+    transition: background 0.15s, border-color 0.15s;
+}
+button:hover:not(:disabled) { background: #38383f; border-color: #4a4a54; }
+button:disabled { cursor: not-allowed; opacity: 0.55; }
+hr { border: none; border-top: 1px solid #2c2c31; margin: 22px 0; }
+.panel {
+    background: #202024;
+    border: 1px solid #2e2e34;
+    border-radius: 8px;
+    margin: 12px 0;
+    overflow: hidden;
+}
+.panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    cursor: pointer;
+    user-select: none;
+    background: #242428;
+    border-bottom: 1px solid #2e2e34;
+}
+.panel-header:hover { background: #2a2a2f; }
+.panel-header h4 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: #b8b8be;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+.panel-toggle {
+    font-size: 12px;
+    color: #9a9aa2;
+    width: auto;
+    padding: 0 6px;
+    margin: 0;
+    background: transparent;
+    border: none;
+    font-weight: 600;
+}
+.panel-body { padding: 10px 14px; }
+.panel.collapsed .panel-body { display: none; }
+.panel.collapsed .panel-header { border-bottom: none; }
+.panel div.row { display: flex; justify-content: space-between; padding: 3px 0; font-size: 13px; }
+.panel div.row span:first-child { color: #9a9aa2; }
+.panel div.row span:last-child { color: #f0f0f2; font-weight: 600; }
+.big { font-size: 20px; color: #f0f0f2; font-weight: 700; }
+#logs {
+    height: 200px;
+    overflow-y: auto;
+    background: #151517;
+    border: 1px solid #2a2a2f;
+    border-radius: 8px;
+    padding: 10px 12px;
+    white-space: pre-wrap;
+    font-size: 12px;
+    color: #b8b8be;
+}
+#logs div { padding: 1px 0; }
+.power-bar {
+    height: 8px;
+    background: #2a2a2f;
+    border-radius: 4px;
+    overflow: hidden;
+    margin-top: 6px;
+}
+.power-bar > div {
+    height: 100%;
+    background: #6b6b76;
+    width: 0%;
+    transition: width 0.4s ease;
+}
+</style>
+</head>
+<body>
+<h1>RING Earner</h1>
+
+<label>Server URL</label>
+<input type="text" id="serverUrl" value="http://localhost:3001">
+<label>Username</label>
+<input type="text" id="username">
+<label>Password</label>
+<input type="password" id="password">
+
+<button id="startBtn" onclick="start()">Start</button>
+<button id="stopBtn" onclick="stop()" disabled>Stop</button>
+
+<hr>
+<div class="panel" id="powerPanel">
+    <div class="panel-header" onclick="togglePanel('powerPanel')">
+        <h4>Your power</h4>
+        <button class="panel-toggle" id="powerToggle">Hide</button>
+    </div>
+    <div class="panel-body">
+        <div class="row"><span>Audits OK (session)</span><span id="okCount">0</span></div>
+        <div class="row"><span>Reports (session)</span><span id="reportCount">0</span></div>
+        <div class="row"><span>Your audits (last minute)</span><span id="yAudits">0</span></div>
+        <div class="row"><span>Your share of pool</span><span id="yShare">0%</span></div>
+        <div class="row"><span>Expected next minute</span><span id="yExpected">0</span></div>
+        <div class="row"><span>Balance</span><span class="big" id="yBal">0</span></div>
+        <div class="row"><span>Earned total</span><span id="yEarned">0</span></div>
+        <div class="power-bar"><div id="powerFill"></div></div>
+    </div>
+</div>
+
+<div class="panel" id="networkPanel">
+    <div class="panel-header" onclick="togglePanel('networkPanel')">
+        <h4>Network</h4>
+        <button class="panel-toggle" id="networkToggle">Hide</button>
+    </div>
+    <div class="panel-body">
+        <div class="row"><span>Live peers</span><span id="nPeers">0</span></div>
+        <div class="row"><span>Users</span><span id="nUsers">0</span></div>
+        <div class="row"><span>Transactions</span><span id="nTx">0</span></div>
+        <div class="row"><span>Total emitted</span><span id="nEmitted">0</span></div>
+        <div class="row"><span>Auditors now</span><span id="nAuditors">0</span></div>
+        <div class="row"><span>Audits this minute</span><span id="nRelays">0</span></div>
+        <div class="row"><span>Minute pool</span><span id="nPool">0</span></div>
+        <div class="row"><span>Carry</span><span id="nCarry">0</span></div>
+        <div class="row"><span>Next pool</span><span id="nNext">0</span></div>
+    </div>
+</div>
+
+<h3>Logs</h3>
+<div id="logs"></div>
+
+<script>
+let running = false, okCount = 0, reportCount = 0, balTimer = null, statsTimer = null, resetTimer = null;
+const seenTx = new Set();
+let myAuditsLastMinute = 0;
+
+function togglePanel(id) {
+    const panel = document.getElementById(id);
+    const collapsed = panel.classList.toggle('collapsed');
+    const btn = panel.querySelector('.panel-toggle');
+    if (btn) btn.textContent = collapsed ? 'Show' : 'Hide';
+    try {
+        localStorage.setItem('ring.' + id, collapsed ? '1' : '0');
+    } catch (e) {}
+}
+
+function restorePanels() {
+    for (const id of ['powerPanel', 'networkPanel']) {
+        const panel = document.getElementById(id);
+        if (!panel) continue;
+        let collapsed = false;
+        try { collapsed = localStorage.getItem('ring.' + id) === '1'; } catch (e) {}
+        if (collapsed) {
+            panel.classList.add('collapsed');
+            const btn = panel.querySelector('.panel-toggle');
+            if (btn) btn.textContent = 'Show';
+        }
+    }
+}
+
+function log(msg) {
+    const box = document.getElementById('logs');
+    const line = document.createElement('div');
+    line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
+    box.appendChild(line);
+    box.scrollTop = box.scrollHeight;
+}
+
+function getServer() {
+    return document.getElementById('serverUrl').value.replace(/\/+$/, '');
+}
+
+async function api(path, body) {
+    const r = await fetch(getServer() + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+    });
+    return r.json();
+}
+
+async function getJSON(path) {
+    try {
+        return await fetch(getServer() + path).then(x => x.json());
+    } catch (e) { return null; }
+}
+
+async function getChecksum(url) {
+    try {
+        const r = await fetch(url + '/api/checksum', { signal: AbortSignal.timeout(5000) }).then(x => x.json());
+        return r && r.checksum ? r.checksum : null;
+    } catch (e) { return null; }
+}
+
+function fmt(n) {
+    return (Math.round(n * 1e8) / 1e8).toString();
+}
+
+async function start() {
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value;
+    if (!username || !password) { log('Enter username and password'); return; }
+
+    log('Connecting to ' + getServer() + ' ...');
+    let res;
+    try {
+        res = await getJSON('/api/network');
+    } catch (e) {
+        log('Error: server unreachable (' + e.message + ')');
+        return;
+    }
+    if (!res || !res.success) { log('Error: server unavailable'); return; }
+    if (!res.livePeers || !res.livePeers.length) { log('Error: no peers on this server'); return; }
+
+    running = true;
+    okCount = 0;
+    reportCount = 0;
+    myAuditsLastMinute = 0;
+    seenTx.clear();
+    document.getElementById('okCount').textContent = 0;
+    document.getElementById('reportCount').textContent = 0;
+    document.getElementById('startBtn').disabled = true;
+    document.getElementById('stopBtn').disabled = false;
+    log('Authorized! Daily budget: ' + res.dailyBudget + ' RING. Minute pool: ' + res.minutePool.toFixed(8) + '. Min auditors: ' + res.minAuditsPerMinute + '.');
+    balTimer = setInterval(refreshBalance, 15000);
+    statsTimer = setInterval(refreshStats, 5000);
+    resetTimer = setInterval(() => { myAuditsLastMinute = 0; }, 60000);
+    refreshBalance();
+    refreshStats();
+    loop(username, password);
+}
+
+function stop() {
+    running = false;
+    if (balTimer) { clearInterval(balTimer); balTimer = null; }
+    if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
+    if (resetTimer) { clearInterval(resetTimer); resetTimer = null; }
+    document.getElementById('startBtn').disabled = false;
+    document.getElementById('stopBtn').disabled = true;
+    log('Stopped');
+}
+
+async function loop(username, password) {
+    while (running) {
+        let net;
+        try {
+            net = await getJSON('/api/network');
+        } catch (e) { await sleep(5000); continue; }
+        if (!net || !net.success || !net.livePeers || !net.livePeers.length) { await sleep(10000); continue; }
+        const target = net.livePeers[Math.floor(Math.random() * net.livePeers.length)];
+        const selfChecksum = await getChecksum(getServer());
+        const targetChecksum = await getChecksum(target);
+        if (!selfChecksum || !targetChecksum) { await sleep(5000); continue; }
+        const ok = selfChecksum === targetChecksum;
+        let r;
+        try {
+            r = await api('/api/audit', {
+                username, password,
+                target,
+                checksum: targetChecksum,
+                ok
+            });
+        } catch (e) { log('Network error: ' + e.message); await sleep(5000); continue; }
+        if (r.success) {
+            myAuditsLastMinute++;
+            if (ok) { okCount++; document.getElementById('okCount').textContent = okCount; log('Audit OK: ' + target); }
+            else { reportCount++; document.getElementById('reportCount').textContent = reportCount; log('REPORT: ' + target + ' mismatch'); }
+            refreshBalance();
+        } else {
+            log('Audit rejected: ' + r.error);
+        }
+        await sleep(3000);
+    }
+}
+
+function sleep(ms) {
+    return new Promise(r => setTimeout(r, ms));
+}
+
+async function refreshStats() {
+    const s = await getJSON('/api/stats');
+    if (!s || !s.success) return;
+    document.getElementById('nPeers').textContent = s.livePeers;
+    document.getElementById('nUsers').textContent = s.totalUsers;
+    document.getElementById('nTx').textContent = s.totalTx;
+    document.getElementById('nEmitted').textContent = fmt(s.totalEmitted);
+    document.getElementById('nAuditors').textContent = s.auditorsNow;
+    document.getElementById('nRelays').textContent = s.relaysThisMinute;
+    document.getElementById('nPool').textContent = fmt(s.minutePool);
+    document.getElementById('nCarry').textContent = fmt(s.carry);
+    document.getElementById('nNext').textContent = fmt(s.nextPool);
+    const myShare = s.relaysThisMinute > 0 ? (myAuditsLastMinute / s.relaysThisMinute) * 100 : 0;
+    const expected = s.nextPool * (myShare / 100);
+    document.getElementById('yAudits').textContent = myAuditsLastMinute;
+    document.getElementById('yShare').textContent = myShare.toFixed(2) + '%';
+    document.getElementById('yExpected').textContent = fmt(expected);
+    const fill = Math.max(0, Math.min(100, myShare));
+    document.getElementById('powerFill').style.width = fill + '%';
+}
+
+async function refreshBalance() {
+    const username = document.getElementById('username').value.trim();
+    if (!username) return;
+    try {
+        const bal = await fetch(getServer() + '/api/balance/' + encodeURIComponent(username)).then(x => x.json());
+        if (bal.success) document.getElementById('yBal').textContent = bal.balance;
+        const h = await api('/api/history', { username, password: document.getElementById('password').value });
+        if (!h.success) return;
+        let total = 0;
+        for (const t of (h.txs || [])) {
+            if (t.from !== null || t.to !== username) continue;
+            total += t.amount;
+            if (!seenTx.has(t.id)) {
+                seenTx.add(t.id);
+                if (t.reason === 'audit') log('MINUTE POOL: +' + t.amount + ' RING');
+            }
+        }
+        document.getElementById('yEarned').textContent = fmt(total);
+    } catch (e) {}
+}
+
+restorePanels();
+</script>
+</body>
+</html>

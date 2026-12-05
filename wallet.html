@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RING Wallet</title>
+<style>
+* { box-sizing: border-box; }
+body {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    max-width: 640px;
+    margin: 30px auto;
+    padding: 0 16px 40px;
+    background: #1b1b1d;
+    color: #d8d8dc;
+    font-size: 14px;
+    line-height: 1.5;
+}
+h1 { font-size: 18px; font-weight: 600; margin: 0 0 18px; color: #f0f0f2; }
+h3 { font-size: 13px; font-weight: 600; margin: 16px 0 8px; color: #b8b8be; text-transform: uppercase; letter-spacing: 0.06em; }
+label { display: block; font-size: 12px; color: #9a9aa2; margin: 10px 0 4px; }
+input, button {
+    width: 100%;
+    padding: 9px 11px;
+    margin: 4px 0;
+    font-size: 14px;
+    font-family: inherit;
+    background: #242427;
+    color: #e6e6ea;
+    border: 1px solid #34343a;
+    border-radius: 6px;
+    outline: none;
+}
+input:focus { border-color: #5a5a66; }
+button {
+    cursor: pointer;
+    background: #2e2e34;
+    border-color: #3a3a42;
+    color: #e6e6ea;
+    font-weight: 600;
+    transition: background 0.15s, border-color 0.15s;
+}
+button:hover:not(:disabled) { background: #38383f; border-color: #4a4a54; }
+button:disabled { cursor: not-allowed; opacity: 0.55; }
+hr { border: none; border-top: 1px solid #2c2c31; margin: 22px 0; }
+.panel {
+    background: #202024;
+    border: 1px solid #2e2e34;
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin: 12px 0;
+}
+.panel div { display: flex; justify-content: space-between; padding: 3px 0; font-size: 13px; }
+.panel span:first-child { color: #9a9aa2; }
+.panel span:last-child { color: #f0f0f2; font-weight: 600; }
+#txs { font-size: 12px; max-height: 240px; overflow-y: auto; }
+#txs div {
+    border-bottom: 1px solid #2a2a2f;
+    padding: 6px 0;
+    color: #c8c8ce;
+    word-break: break-all;
+}
+#txs div:last-child { border-bottom: none; }
+#txs .memo { color: #9a9aa2; font-style: italic; margin-top: 2px; }
+#txs .fee { color: #7a7a82; font-style: italic; margin-top: 2px; }
+.status { min-height: 1.2em; font-size: 12px; color: #9a9aa2; margin-top: 4px; }
+.status.err { color: #e06b6b; }
+.status.ok { color: #6bc48a; }
+.balance-big { font-size: 22px; color: #f0f0f2; font-weight: 700; }
+.hint { font-size: 11px; color: #7a7a82; margin-top: 2px; }
+.row-buttons { display: flex; gap: 8px; }
+.row-buttons button { flex: 1; }
+</style>
+</head>
+<body>
+<h1>RING Wallet</h1>
+
+<label>Server URL</label>
+<input type="text" id="serverUrl" value="http://localhost:3001">
+
+<div id="authSection">
+    <h3>Register</h3>
+    <input type="text" id="regUser" placeholder="Username (3-24 chars)">
+    <input type="password" id="regPass" placeholder="Password">
+    <button id="regBtn" onclick="register()">Register</button>
+    <div id="regStatus" class="status"></div>
+    <hr>
+    <h3>Login</h3>
+    <input type="text" id="logUser" placeholder="Username">
+    <input type="password" id="logPass" placeholder="Password">
+    <button id="logBtn" onclick="login()">Login</button>
+    <div id="logStatus" class="status"></div>
+    <hr>
+    <h3>Import profile</h3>
+    <input type="file" id="importFile" accept=".ring,application/json">
+    <input type="password" id="importPass" placeholder="Profile password">
+    <button id="importBtn" onclick="importProfile()">Import profile</button>
+    <div id="importStatus" class="status"></div>
+</div>
+
+<div id="walletSection" style="display:none;">
+    <div class="panel">
+        <div><span>Username</span><span id="walletUser"></span></div>
+        <div><span>Balance</span><span class="balance-big" id="walletBalance">0</span></div>
+    </div>
+    <div class="row-buttons">
+        <button onclick="refresh()">Refresh</button>
+        <button onclick="exportProfile()">Export profile</button>
+    </div>
+    <hr>
+    <h3>Send by username</h3>
+    <input type="text" id="sendTo" placeholder="Recipient username">
+    <input type="number" id="sendAmount" placeholder="Amount" min="0" step="any">
+    <input type="text" id="sendMemo" placeholder="Memo (optional, max 32)" maxlength="32">
+    <div class="hint" id="sendHint">Letters and digits only, up to 32 chars. Encrypted for recipient only.</div>
+    <button id="sendBtn" onclick="send()">Send</button>
+    <div id="sendResult" class="status"></div>
+    <hr>
+    <h3>Recent transfers</h3>
+    <div id="txs"></div>
+</div>
+
+<script>
+let serverUrl = '', auth = null, busy = false;
+let myPrivateKey = null;
+let myPublicKey = null;
+let myProfile = null;
+let feePercent = 3, minTransfer = 0.01;
+
+function setStatus(id, msg, kind) {
+    const el = document.getElementById(id);
+    el.textContent = msg || '';
+    el.className = 'status' + (kind ? ' ' + kind : '');
+}
+
+async function api(path, body) {
+    const r = await fetch(serverUrl + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+    });
+    return r.json();
+}
+
+async function getJSON(path) {
+    try {
+        return await fetch(serverUrl + path).then(x => x.json());
+    } catch (e) { return null; }
+}
+
+function bufToB64(buf) {
+    let s = '';
+    const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s);
+}
+
+function b64ToBuf(b64) {
+    const s = atob(b64);
+    const bytes = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+    return bytes.buffer;
+}
+
+async function deriveKey(password, saltHex) {
+    const salt = new Uint8Array(saltHex.match(/.{1,2}/g).map(h => parseInt(h, 16)));
+    const keyMaterial = await crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(password),
+        { name: 'PBKDF2' },
+        false,
+        ['deriveBits']
+    );
+    const bits = await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+        keyMaterial,
+        256
+    );
+    return new Uint8Array(bits);
+}
+
+async function generateKeyPair() {
+    return await crypto.subtle.generateKey(
+        {
+            name: 'RSA-OAEP',
+            modulusLength: 2048,
+            publicExponent: new Uint8Array([1, 0, 1]),
+            hash: 'SHA-256'
+        },
+        true,
+        ['encrypt', 'decrypt']
+    );
+}
+
+async function exportPublicKey(key) {
+    const spki = await crypto.subtle.exportKey('spki', key);
+    return bufToB64(spki);
+}
+
+async function exportPrivateKeyEncrypted(key, password, saltHex) {
+    const pkcs8 = await crypto.subtle.exportKey('pkcs8', key);
+    const keyBytes = new Uint8Array(pkcs8);
+    const aesKey = await deriveKey(password, saltHex);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const aes = await crypto.subtle.importKey('raw', aesKey, { name: 'AES-GCM' }, false, ['encrypt']);
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aes, keyBytes);
+    const ctBytes = new Uint8Array(ct);
+    const combined = new Uint8Array(12 + ctBytes.length);
+    combined.set(iv, 0);
+    combined.set(ctBytes, 12);
+    return bufToB64(combined.buffer);
+}
+
+async function importPrivateKeyEncrypted(b64, password, saltHex) {
+    const combined = new Uint8Array(b64ToBuf(b64));
+    const iv = combined.slice(0, 12);
+    const ct = combined.slice(12);
+    const aesKey = await deriveKey(password, saltHex);
+    const aes = await crypto.subtle.importKey('raw', aesKey, { name: 'AES-GCM' }, false, ['decrypt']);
+    const pkcs8 = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, aes, ct);
+    return await crypto.subtle.importKey(
+        'pkcs8',
+        pkcs8,
+        { name: 'RSA-OAEP', hash: 'SHA-256' },
+        false,
+        ['decrypt']
+    );
+}
+
+async function importPublicKey(b64) {
+    const spki = b64ToBuf(b64);
+    return await crypto.subtle.importKey(
+        'spki',
+        spki,
+        { name: 'RSA-OAEP', hash: 'SHA-256' },
+        false,
+        ['encrypt']
+    );
+}
+
+async function encryptMemo(publicKeyB64, text) {
+    const key = await importPublicKey(publicKeyB64);
+    const ct = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, key, new TextEncoder().encode(text));
+    return bufToB64(ct);
+}
+
+async function decryptMemo(privateKey, b64) {
+    const ct = b64ToBuf(b64);
+    const pt = await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, privateKey, ct);
+    return new TextDecoder().decode(pt);
+}
+
+function updateHint() {
+    document.getElementById('sendHint').textContent =
+        'Min transfer ' + minTransfer + ' RING, fee ' + feePercent + '%. Letters/digits only, up to 32 chars. Encrypted for recipient only.';
+}
+
+function downloadProfile(profile) {
+    const blob = new Blob([JSON.stringify(profile, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = profile.username + '.ring';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
+
+function exportProfile() {
+    if (!myProfile) {
+        setStatus('sendResult', 'Profile not loaded', 'err');
+        return;
+    }
+    downloadProfile(myProfile);
+}
+
+async function importProfile() {
+    if (busy) return;
+    busy = true;
+    const btn = document.getElementById('importBtn');
+    btn.disabled = true;
+    setStatus('importStatus', 'Reading file...', '');
+    serverUrl = document.getElementById('serverUrl').value.replace(/\/+$/, '');
+    const fileInput = document.getElementById('importFile');
+    const password = document.getElementById('importPass').value;
+    if (!fileInput.files || !fileInput.files.length) {
+        setStatus('importStatus', 'Choose .ring file', 'err');
+        busy = false;
+        btn.disabled = false;
+        return;
+    }
+    if (!password) {
+        setStatus('importStatus', 'Enter profile password', 'err');
+        busy = false;
+        btn.disabled = false;
+        return;
+    }
+    try {
+        const text = await fileInput.files[0].text();
+        const profile = JSON.parse(text);
+        if (!profile.username || !profile.publicKey || !profile.privateKeyEnc || !profile.salt) {
+            setStatus('importStatus', 'Invalid profile file', 'err');
+            busy = false;
+            btn.disabled = false;
+            return;
+        }
+        setStatus('importStatus', 'Decrypting key...', '');
+        let priv;
+        try {
+            priv = await importPrivateKeyEncrypted(profile.privateKeyEnc, password, profile.salt);
+        } catch (e) {
+            setStatus('importStatus', 'Wrong password or corrupted profile', 'err');
+            busy = false;
+            btn.disabled = false;
+            return;
+        }
+        setStatus('importStatus', 'Checking account...', '');
+        const u = await getJSON('/api/balance/' + encodeURIComponent(profile.username));
+        if (u && u.success) {
+            setStatus('importStatus', 'Logging in...', '');
+            const r = await api('/api/login', { username: profile.username, password });
+            if (!r.success) {
+                setStatus('importStatus', 'Wrong password for this account', 'err');
+                busy = false;
+                btn.disabled = false;
+                return;
+            }
+            const k = await api('/api/keys', { username: profile.username, password });
+            if (!k.success || k.publicKey !== profile.publicKey) {
+                setStatus('importStatus', 'Server keys do not match profile', 'err');
+                busy = false;
+                btn.disabled = false;
+                return;
+            }
+            myPrivateKey = priv;
+            myPublicKey = profile.publicKey;
+            myProfile = { username: profile.username, publicKey: profile.publicKey, privateKeyEnc: profile.privateKeyEnc, salt: profile.salt };
+            setStatus('importStatus', 'Imported!', 'ok');
+            return doLogin(profile.username, password, true);
+        }
+        setStatus('importStatus', 'Account not found on server, registering...', '');
+        const r = await api('/api/register', {
+            username: profile.username,
+            password,
+            publicKey: profile.publicKey,
+            privateKeyEnc: profile.privateKeyEnc,
+            saltHex: profile.salt
+        });
+        if (!r.success) {
+            setStatus('importStatus', 'Error: ' + r.error, 'err');
+            busy = false;
+            btn.disabled = false;
+            return;
+        }
+        myPrivateKey = priv;
+        myPublicKey = profile.publicKey;
+        myProfile = { username: profile.username, publicKey: profile.publicKey, privateKeyEnc: profile.privateKeyEnc, salt: profile.salt };
+        setStatus('importStatus', 'Imported and registered!', 'ok');
+        return doLogin(profile.username, password, true);
+    } catch (e) {
+        setStatus('importStatus', 'Error: ' + e.message, 'err');
+    } finally {
+        busy = false;
+        btn.disabled = false;
+    }
+}
+
+async function register() {
+    if (busy) return;
+    busy = true;
+    const btn = document.getElementById('regBtn');
+    btn.disabled = true;
+    setStatus('regStatus', 'Registering...', '');
+    serverUrl = document.getElementById('serverUrl').value.replace(/\/+$/, '');
+    const username = document.getElementById('regUser').value.trim();
+    const password = document.getElementById('regPass').value;
+    if (!username || !password) {
+        setStatus('regStatus', 'Enter username and password', 'err');
+        busy = false;
+        btn.disabled = false;
+        return;
+    }
+    if (!/^[a-zA-Z0-9_]{3,24}$/.test(username)) {
+        setStatus('regStatus', 'Username: 3-24 chars, letters/digits/_', 'err');
+        busy = false;
+        btn.disabled = false;
+        return;
+    }
+    if (password.length < 3) {
+        setStatus('regStatus', 'Password: at least 3 chars', 'err');
+        busy = false;
+        btn.disabled = false;
+        return;
+    }
+    try {
+        setStatus('regStatus', 'Generating keys...', '');
+        const pair = await generateKeyPair();
+        const publicKey = await exportPublicKey(pair.publicKey);
+        const saltHex = Array.from(crypto.getRandomValues(new Uint8Array(8))).map(b => b.toString(16).padStart(2, '0')).join('');
+        const privateKeyEnc = await exportPrivateKeyEncrypted(pair.privateKey, password, saltHex);
+        const r = await api('/api/register', { username, password, publicKey, privateKeyEnc, saltHex });
+        if (r.success) {
+            setStatus('regStatus', 'Registered. Logging in...', 'ok');
+            myPublicKey = publicKey;
+            myPrivateKey = pair.privateKey;
+            myProfile = { username, publicKey, privateKeyEnc, salt: saltHex };
+            return doLogin(username, password, true);
+        }
+        setStatus('regStatus', 'Error: ' + r.error, 'err');
+    } catch (e) {
+        setStatus('regStatus', 'Error: ' + e.message, 'err');
+    } finally {
+        busy = false;
+        btn.disabled = false;
+    }
+}
+
+async function login() {
+    if (busy) return;
+    busy = true;
+    const btn = document.getElementById('logBtn');
+    btn.disabled = true;
+    setStatus('logStatus', 'Logging in...', '');
+    serverUrl = document.getElementById('serverUrl').value.replace(/\/+$/, '');
+    const username = document.getElementById('logUser').value.trim();
+    const password = document.getElementById('logPass').value;
+    if (!username || !password) {
+        setStatus('logStatus', 'Enter username and password', 'err');
+        busy = false;
+        btn.disabled = false;
+        return;
+    }
+    try {
+        const r = await api('/api/login', { username, password });
+        if (!r.success) { setStatus('logStatus', 'Error: ' + r.error, 'err'); return; }
+        setStatus('logStatus', 'Loading keys...', '');
+        const k = await api('/api/keys', { username, password });
+        if (k.success) {
+            myPublicKey = k.publicKey;
+            myPrivateKey = await importPrivateKeyEncrypted(k.privateKeyEnc, password, k.salt);
+            myProfile = { username, publicKey: k.publicKey, privateKeyEnc: k.privateKeyEnc, salt: k.salt };
+            return doLogin(username, password, true);
+        }
+        setStatus('logStatus', 'Generating keys...', '');
+        const pair = await generateKeyPair();
+        const publicKey = await exportPublicKey(pair.publicKey);
+        const saltHex = Array.from(crypto.getRandomValues(new Uint8Array(8))).map(b => b.toString(16).padStart(2, '0')).join('');
+        const privateKeyEnc = await exportPrivateKeyEncrypted(pair.privateKey, password, saltHex);
+        const init = await api('/api/keys/init', { username, password, publicKey, privateKeyEnc });
+        if (!init.success) { setStatus('logStatus', 'Error: ' + init.error, 'err'); return; }
+        myPublicKey = publicKey;
+        myPrivateKey = pair.privateKey;
+        myProfile = { username, publicKey, privateKeyEnc, salt: saltHex };
+        return doLogin(username, password, true);
+    } catch (e) {
+        setStatus('logStatus', 'Server unreachable: ' + e.message, 'err');
+    } finally {
+        busy = false;
+        btn.disabled = false;
+    }
+}
+
+function doLogin(username, password, haveKeys) {
+    auth = { username, password };
+    document.getElementById('authSection').style.display = 'none';
+    document.getElementById('walletSection').style.display = 'block';
+    document.getElementById('walletUser').textContent = username;
+    setStatus('sendResult', '', '');
+    if (!haveKeys) {
+        setStatus('sendResult', 'Warning: no private key, memo will not work', 'err');
+    }
+    refresh();
+    getJSON('/api/network').then(n => {
+        if (n && n.success) {
+            if (typeof n.feePercent === 'number') feePercent = n.feePercent;
+            if (typeof n.minTransfer === 'number') minTransfer = n.minTransfer;
+            updateHint();
+        }
+    });
+}
+
+async function refresh() {
+    if (!auth) return;
+    try {
+        const r = await fetch(serverUrl + '/api/balance/' + encodeURIComponent(auth.username)).then(x => x.json());
+        if (r.success) document.getElementById('walletBalance').textContent = r.balance;
+        const h = await api('/api/history', auth);
+        const box = document.getElementById('txs');
+        box.innerHTML = '';
+        for (const t of (h.txs || [])) {
+            if (t.from === null) continue;
+            const d = document.createElement('div');
+            const time = new Date(t.ts).toLocaleTimeString();
+            if (t.reason === 'fee') {
+                d.textContent = time + ' | fee: -' + t.amount;
+                d.className = 'fee';
+            } else if (t.from === auth.username) d.textContent = time + ' | to ' + t.to + ': -' + t.amount;
+            else d.textContent = time + ' | from ' + t.from + ': +' + t.amount;
+            if (t.memoEnc) {
+                const m = document.createElement('div');
+                m.className = 'memo';
+                if (t.to === auth.username && myPrivateKey) {
+                    try {
+                        const text = await decryptMemo(myPrivateKey, t.memoEnc);
+                        m.textContent = 'memo: ' + text;
+                    } catch (e) {
+                        m.textContent = 'memo: (cannot decrypt)';
+                    }
+                } else {
+                    m.textContent = 'memo: (encrypted for recipient)';
+                }
+                d.appendChild(m);
+            }
+            box.appendChild(d);
+        }
+    } catch (e) { console.error(e); }
+}
+
+async function send() {
+    if (busy || !auth) return;
+    const to = document.getElementById('sendTo').value.trim();
+    const amount = parseFloat(document.getElementById('sendAmount').value);
+    const memoRaw = document.getElementById('sendMemo').value.trim();
+    if (!to || !Number.isFinite(amount) || amount <= 0) {
+        setStatus('sendResult', 'Invalid input', 'err');
+        return;
+    }
+    if (amount < minTransfer) {
+        setStatus('sendResult', 'Amount too small, min ' + minTransfer, 'err');
+        return;
+    }
+    if (memoRaw && (!/^[a-zA-Z0-9]+$/.test(memoRaw) || memoRaw.length > 32)) {
+        setStatus('sendResult', 'Memo: max 32 chars, a-z A-Z 0-9 only', 'err');
+        return;
+    }
+    busy = true;
+    const btn = document.getElementById('sendBtn');
+    btn.disabled = true;
+    setStatus('sendResult', 'Sending...', '');
+    try {
+        const payload = { username: auth.username, password: auth.password, to, amount };
+        if (memoRaw) {
+            const pk = await getJSON('/api/pubkey/' + encodeURIComponent(to));
+            if (!pk || !pk.success || !pk.publicKey) {
+                setStatus('sendResult', 'Recipient has no public key, cannot encrypt memo', 'err');
+                busy = false;
+                btn.disabled = false;
+                return;
+            }
+            payload.memoEnc = await encryptMemo(pk.publicKey, memoRaw);
+        }
+        const r = await api('/api/transfer', payload);
+        if (r.success) {
+            setStatus('sendResult', 'Sent! Fee: ' + (r.fee ? r.fee.amount : 0), 'ok');
+            document.getElementById('sendAmount').value = '';
+            document.getElementById('sendMemo').value = '';
+            refresh();
+        } else {
+            setStatus('sendResult', 'Error: ' + r.error, 'err');
+        }
+    } catch (e) {
+        setStatus('sendResult', 'Error: ' + e.message, 'err');
+    } finally {
+        busy = false;
+        btn.disabled = false;
+    }
+}
+
+updateHint();
+setInterval(() => { if (auth && !busy) refresh(); }, 15000);
+</script>
+</body>
+</html>

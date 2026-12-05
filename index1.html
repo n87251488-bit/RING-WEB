@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RING</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: #1b1b1d;
+    color: #d8d8dc;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 80px 16px 40px;
+    font-size: 14px;
+    line-height: 1.6;
+    overflow: hidden;
+    position: relative;
+}
+#snow {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+}
+.content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+}
+h1 {
+    font-size: 64px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    color: #e05555;
+    text-shadow: 0 0 20px rgba(224, 85, 85, 0.5), 0 0 40px rgba(224, 85, 85, 0.25), 0 0 80px rgba(224, 85, 85, 0.1);
+    margin-bottom: 8px;
+    text-align: center;
+}
+.tagline {
+    font-size: 13px;
+    color: #7a7a82;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    margin-bottom: 40px;
+    text-align: center;
+}
+.description {
+    max-width: 520px;
+    text-align: center;
+    color: #9a9aa2;
+    font-size: 14px;
+    margin-bottom: 48px;
+    line-height: 1.8;
+}
+.description b {
+    color: #c8c8ce;
+    font-weight: 600;
+}
+.buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    max-width: 320px;
+    margin-bottom: 40px;
+}
+.btn {
+    display: block;
+    width: 100%;
+    padding: 12px 18px;
+    font-size: 14px;
+    font-family: inherit;
+    font-weight: 600;
+    text-align: center;
+    text-decoration: none;
+    color: #e6e6ea;
+    background: #242427;
+    border: 1px solid #34343a;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.btn:hover {
+    background: #2e2e34;
+    border-color: #e05555;
+    color: #e05555;
+}
+.btn.primary {
+    border-color: #5a5a66;
+}
+.btn.primary:hover {
+    border-color: #e05555;
+}
+.footer {
+    margin-top: auto;
+    font-size: 12px;
+    color: #5a5a62;
+    text-align: center;
+}
+.footer a {
+    color: #8a8a92;
+    text-decoration: none;
+    border-bottom: 1px solid #3a3a42;
+    transition: color 0.15s, border-color 0.15s;
+}
+.footer a:hover {
+    color: #e05555;
+    border-color: #e05555;
+}
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+<div class="content">
+<h1>RING</h1>
+<div class="tagline">peer-to-peer audit network</div>
+<div class="description">
+    A decentralized cryptocurrency where <b>every node audits every other node</b>. A fixed daily budget of <b>30 RING</b> is split among active auditors. Transfers carry a <b>3% fee</b> and support <b>encrypted memos</b>.
+</div>
+<div class="buttons">
+    <a class="btn primary" href="wallet.html" target="_blank" rel="noopener">web wallet</a>
+    <a class="btn primary" href="earner.html" target="_blank" rel="noopener">web earner</a>
+    <a class="btn" href="wallet.html" download="wallet.html">download wallet</a>
+    <a class="btn" href="earner.html" download="earner.html">download earner</a>
+</div>
+<div class="footer">
+    <a href="https://github.com/beeping-3/ring" target="_blank" rel="noopener">github — open source</a>
+</div>
+</div>
+<script>
+(function () {
+    const canvas = document.getElementById('snow');
+    const ctx = canvas.getContext('2d');
+    let w, h, flakes = [];
+    const COUNT = 90;
+
+    function resize() {
+        w = canvas.width = window.innerWidth;
+        h = canvas.height = window.innerHeight;
+    }
+
+    function init() {
+        resize();
+        flakes = [];
+        for (let i = 0; i < COUNT; i++) {
+            flakes.push({
+                x: Math.random() * w,
+                y: Math.random() * h,
+                r: 0.8 + Math.random() * 2.2,
+                speed: 0.2 + Math.random() * 0.6,
+                drift: (Math.random() - 0.5) * 0.3,
+                alpha: 0.25 + Math.random() * 0.45
+            });
+        }
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, w, h);
+        for (const f of flakes) {
+            f.y += f.speed;
+            f.x += f.drift;
+            if (f.y > h + 5) { f.y = -5; f.x = Math.random() * w; }
+            if (f.x < -5) f.x = w + 5;
+            if (f.x > w + 5) f.x = -5;
+            ctx.fillStyle = 'rgba(230,238,255,' + f.alpha + ')';
+            ctx.beginPath();
+            ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        requestAnimationFrame(draw);
+    }
+
+    window.addEventListener('resize', resize);
+    init();
+    draw();
+})();
+</script>
+</body>
+</html>
